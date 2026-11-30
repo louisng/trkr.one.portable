@@ -25,7 +25,13 @@ void begin();
 // Returns true if the key was consumed. Fills `out` for note keys.
 // Call with the engine lock held.
 bool onKey(uint8_t keyIndex, bool pressed, Played* out = nullptr);
-void releaseAll();  // stop everything that's held (e.g. when switching screens)
+void releaseAll();
+
+// A note from a plugged-in controller (USB host). Channel 10 plays the drum track, every other
+// channel the synth track, like the keys do (arp, play only and step entry included). Other
+// messages (CC, pitch bend, aftertouch, program) go straight out on the synth track's channel.
+// Fills `out` like onKey. Call with the engine lock held.
+void externalMessage(uint8_t status, uint8_t d1, uint8_t d2, Played* out);  // stop everything that's held (e.g. when switching screens)
 
 // Optional play-along filter for the piano keys: given the pitch a key would
 // play, return the pitch to play instead, or -1 to stay silent. nullptr = none.

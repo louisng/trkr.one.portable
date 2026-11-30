@@ -7,6 +7,7 @@
 #include "../input/KeyLayout.h"
 #include "../midi/BleMidi.h"
 #include "../midi/MidiOut.h"
+#include "../midi/UsbHostMidi.h"
 #include "../net/Cloud.h"
 #include "../play/GenMode.h"
 #include "../music/Theory.h"
@@ -68,6 +69,8 @@ static int8_t findCap(const char* cap) {
 }
 
 void markDirty() { dirty = true; }
+static uint32_t restartAt = 0;
+void restartSoon() { restartAt = millis() + 1200; }
 bool isAdv() { return adv; }
 
 void toast(const char* msg) {
@@ -144,6 +147,7 @@ static void watchRemote() {
   last = st;
 }
 static void toggleUsb() {
+  if (settings.usbHost) { toast("USB port reads a controller (Setup > USB port)"); return; }
   settings.usbMidi = !settings.usbMidi;
   midi::setUsbEnabled(settings.usbMidi);
   toast(settings.usbMidi ? "USB MIDI on" : "USB MIDI off");
@@ -434,7 +438,10 @@ static void drawStatusBar() {
   int x = W - 3 - 24;
   drawPill(x, "SPK", settings.speaker ? midi::LinkState::Connected : midi::LinkState::Off);
   x -= 27;
-  drawPill(x, "USB", midi::usbState());
+  if (settings.usbHost)   // the port reads a controller: CTL lights up when one is plugged in
+    drawPill(x, "CTL", usbhost::connected() ? midi::LinkState::Connected : midi::LinkState::Waiting);
+  else
+    drawPill(x, "USB", midi::usbState());
   x -= 27;
   drawPill(x, "BLE", midi::bleState());
 
@@ -469,7 +476,8 @@ static void drawMenu() {
   canvas.drawString("g Generate", x + 110, y + 61);
   snprintf(buf, sizeof(buf), "b BLE: %s", settings.bleMidi ? "ON" : "off");
   canvas.drawString(buf, x + 8, y + 72);
-  snprintf(buf, sizeof(buf), "u USB: %s", settings.usbMidi ? "ON" : "off");
+  if (settings.usbHost) snprintf(buf, sizeof(buf), "u USB: controller");
+  else snprintf(buf, sizeof(buf), "u USB: %s", settings.usbMidi ? "ON" : "off");
   canvas.drawString(buf, x + 110, y + 72);
   snprintf(buf, sizeof(buf), "m Sound: %s", settings.speaker ? "ON" : "off");
   canvas.drawString(buf, x + 8, y + 82);
@@ -495,6 +503,32 @@ static void drawToast() {
 
 static bool menuDrawn = false;
 static bool menuVisible() { return menuHeld && millis() - menuSince >= MENU_SHOW_DELAY_MS; }
+
+// ── a plugged-in controller (USB host) ──
+// Each held controller note gets a slot so recording can time it like a held key.
+static uint8_t extSlot[16];
+static bool extUsed[16];
+static void handleExternal(const usbmidi::Msg& m) {
+  player::Played played;
+  player::externalMessage(m.status, m.d1, m.d2, &played);
+  if (!played.valid || playOnly || !current->musicKeys()) return;
+  const uint8_t note = played.notes[0];
+  int slot = -1;
+  for (int i = 0; i < 16; i++)
+    if (extUsed[i] && extSlot[i] == note) slot = i;
+  if (played.pressed && slot < 0)
+    for (int i = 0; i < 16; i++)
+      if (!extUsed[i]) { slot = i; extUsed[i] = true; extSlot[i] = note; break; }
+  if (slot < 0) return;
+  const uint8_t key = (uint8_t)(layout::KEY_COUNT + slot);
+  if (seq::recording()) {
+    if (played.pressed) seq::recordPress(key, played.track, played.notes, played.count, m.d2 ? m.d2 : settings.velocity);
+    else seq::recordRelease(key);
+  } else {
+    current->onPlayed(key, played);
+  }
+  if (!played.pressed) extUsed[slot] = false;
+}
 
 // What was just played, for a moment, on every screen (the Live screen shows it big already).
 static constexpr uint32_t PLAYED_MS = 1500;
@@ -620,6 +654,19 @@ void tick() {
     for (uint8_t i = 0; i < n; i++) handleEvent(ev[i]);
   }
 
+  if (restartAt && (int32_t)(millis() - restartAt) >= 0) {
+    { seq::Lock l; player::releaseAll(); midi::allNotesOff(); }
+    settingsSave();
+    ESP.restart();
+  }
+  if (usbhost::running()) {   // notes from a plugged-in controller
+    usbmidi::Msg m;
+    for (int i = 0; i < 32 && usbhost::read(&m); i++) {
+      seq::Lock l;
+      handleExternal(m);
+      dirty = true;
+    }
+  }
   uint32_t now = millis();
   {
     seq::Lock l;

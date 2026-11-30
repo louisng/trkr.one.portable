@@ -63,7 +63,7 @@ struct RecHeld {
   uint8_t pitches[5];
   float startTick;
 };
-static RecHeld recHeld[layout::KEY_COUNT];
+static RecHeld recHeld[REC_KEYS];
 
 static uint32_t tickUs() { return (uint32_t)(60000000UL / ((uint32_t)song.bpm * TICKS_PER_STEP * 4)); }
 
@@ -492,7 +492,7 @@ static float nowTick() {
 
 void recordPress(uint8_t key, uint8_t track, const uint8_t* pitches, uint8_t count, uint8_t vel) {
   Lock l;
-  if (!recording() || key >= layout::KEY_COUNT || track >= TRACKS || !count) return;
+  if (!recording() || key >= REC_KEYS || track >= TRACKS || !count) return;
   Track& tr = song.tracks[track];
   Pattern& p = tr.cur();
   const int P = (int)p.length * TICKS_PER_STEP;
@@ -533,7 +533,7 @@ void recordPress(uint8_t key, uint8_t track, const uint8_t* pitches, uint8_t cou
 
 void recordRelease(uint8_t key) {
   Lock l;
-  if (key >= layout::KEY_COUNT || !recHeld[key].used) return;
+  if (key >= REC_KEYS || !recHeld[key].used) return;
   RecHeld& h = recHeld[key];
   h.used = false;
   Pattern& p = song.tracks[h.track].patterns[h.pattern];

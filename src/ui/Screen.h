@@ -77,6 +77,8 @@ void goTo(Screen* s);
 // Start / stop reconnecting to the remembered Bluetooth device per settings.
 void applyBtAuto();  // switch screens from inside a screen / panel
 void markDirty();
+// Restart the device in a moment (after the message on screen has been seen).
+void restartSoon();
 bool isAdv();
 
 

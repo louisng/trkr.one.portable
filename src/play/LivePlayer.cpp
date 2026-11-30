@@ -383,8 +383,70 @@ bool onKey(uint8_t k, bool pressed, Played* out) {
   }
 }
 
+// ── a plugged-in controller ──
+struct ExtHeld {
+  uint8_t channel;   // 0 = not sounding
+  uint8_t track;
+  uint8_t out;       // the note that went out (drums: after routing)
+  bool drum, arp;
+};
+static ExtHeld ext[128];
+
+void externalMessage(uint8_t status, uint8_t d1, uint8_t d2, Played* out) {
+  if (out) out->valid = false;
+  const uint8_t type = status & 0xF0, chan = status & 0x0F;
+  const uint8_t synthTrack = seq::liveSynthTrack();
+  if (type != 0x80 && type != 0x90) {   // knobs, wheels, pressure: through to the synth track's channel
+    const uint8_t ch = seq::song.tracks[synthTrack].channel;
+    if (type == 0xB0) midi::controlChange(ch, d1, d2);
+    else if (type == 0xE0) midi::pitchBend(ch, (uint16_t)(d1 | (d2 << 7)));
+    else if (type == 0xC0) midi::programChange(ch, d1);
+    return;
+  }
+  const uint8_t note = d1 & 0x7F;
+  ExtHeld& h = ext[note];
+  const bool drum = chan == 9;
+  if (type == 0x90) {
+    if (h.channel) return;   // already sounding
+    if (drum) {
+      const uint8_t track = seq::liveDrumTrack();
+      int lane = seq::drumLaneOf(note);
+      const uint8_t id = lane >= 0 ? note : DRUM_NOTES[note % 12];
+      lane = seq::drumLaneOf(id);
+      uint8_t ch, outNote;
+      seq::midiOut(seq::song.tracks[track], id, &ch, &outNote);
+      h = {ch, track, outNote, true, false};
+      startNote(track, ch, outNote, true, (uint8_t)(lane < 0 ? 0 : lane), d2);
+      snprintf(last, sizeof(last), "%s", DRUM_NAMES[lane < 0 ? 0 : lane]);
+      if (out) { out->valid = true; out->pressed = true; out->role = Role::Drum; out->track = track; out->pad = (uint8_t)(lane < 0 ? 0 : lane); out->count = 1; out->notes[0] = id; }
+    } else {
+      const uint8_t ch = seq::song.tracks[synthTrack].channel;
+      h = {ch, synthTrack, note, false, arpOn};
+      if (arpOn) liveArp.press(note);
+      else startNote(synthTrack, ch, note, false, 0, d2);
+      theory::formatNote(note, last);
+      if (out && !arpOn) { out->valid = true; out->pressed = true; out->role = Role::Piano; out->track = synthTrack; out->pad = 0; out->count = 1; out->notes[0] = note; }
+    }
+    lastAt = millis();
+    return;
+  }
+  // note off
+  if (!h.channel) return;
+  if (out && !h.arp) { out->valid = true; out->pressed = false; out->role = h.drum ? Role::Drum : Role::Piano; out->track = h.track; out->pad = 0; out->count = 1; out->notes[0] = note; }
+  if (h.arp) liveArp.release(note);
+  else if (h.drum) stopNote(h.track, h.channel, h.out, true);
+  else stopNote(h.track, h.channel, h.out, false);
+  h.channel = 0;
+}
+
 void releaseAll() {
   for (uint8_t k = 0; k < layout::KEY_COUNT; k++) release(k, layout::keyAt(k));
+  for (uint8_t n = 0; n < 128; n++) {   // controller notes too
+    ExtHeld& h = ext[n];
+    if (!h.channel) continue;
+    if (!h.arp) stopNote(h.track, h.channel, h.out, h.drum);
+    h.channel = 0;
+  }
   liveArp.stop();
   arpSilence();
   previewStop();
