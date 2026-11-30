@@ -6,6 +6,7 @@
 #include "../audio/Synth.h"
 #include "../input/KeyLayout.h"
 #include "../midi/MidiOut.h"
+#include "../midi/UsbHostMidi.h"
 #include "../music/Theory.h"
 #include "../play/LivePlayer.h"
 #include "../seq/Engine.h"
@@ -16,6 +17,7 @@ namespace ui {
 enum Item : uint8_t {
   IT_BLE,
   IT_USB,
+  IT_USB_PORT,
   IT_SPEAKER,
   IT_VOLUME,
   IT_VELOCITY,
@@ -31,7 +33,7 @@ enum Item : uint8_t {
 };
 
 static const char* const LABELS[IT_COUNT] = {
-    "Bluetooth MIDI", "USB MIDI", "Speaker",    "Speaker volume", "Velocity", "Tempo",
+    "Bluetooth MIDI", "USB MIDI", "USB port", "Speaker",    "Speaker volume", "Velocity", "Tempo",
     "Key",            "Scale",    "Piano keys", "Metronome",      "Rec quantize",
     "MIDI clock out", "Connect to BT device",
 };
@@ -97,6 +99,10 @@ class SetupScreen : public Screen {
       case IT_USB: snprintf(out, n, "%s", linkText(midi::usbState())); break;
       case IT_SPEAKER: snprintf(out, n, "%s", settings.speaker ? "ON" : "off"); break;
       case IT_VOLUME: snprintf(out, n, "%d", settings.volume); break;
+      case IT_USB_PORT:
+        if (!settings.usbHost) snprintf(out, n, "computer (MIDI out)");
+        else snprintf(out, n, "%s", usbhost::connected() ? usbhost::deviceName() : "controller - none");
+        break;
       case IT_VELOCITY: snprintf(out, n, "%d", settings.velocity); break;
       case IT_BPM: snprintf(out, n, "%d bpm", seq::song.bpm); break;
       case IT_METRONOME: snprintf(out, n, "%s", METRO[settings.metronome % 3]); break;
@@ -126,6 +132,14 @@ class SetupScreen : public Screen {
       case IT_USB:
         settings.usbMidi = !settings.usbMidi;
         midi::setUsbEnabled(settings.usbMidi);
+        break;
+      case IT_USB_PORT:
+        // the USB stack is chosen at start-up: save and restart into the other mode
+        settings.usbHost = !settings.usbHost;
+        settingsSave();
+        toast(settings.usbHost ? "Restarting: USB reads a controller" : "Restarting: USB to a computer");
+        markDirty();
+        restartSoon();
         break;
       case IT_SPEAKER: {
         const bool want = !settings.speaker;
