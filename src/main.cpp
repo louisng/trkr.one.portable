@@ -7,6 +7,7 @@
 #include "audio/Synth.h"
 #include "input/KeyInput.h"
 #include "midi/MidiOut.h"
+#include "midi/UsbHostMidi.h"
 #include "play/GenMode.h"
 #include "play/LivePlayer.h"
 #include "seq/Engine.h"
@@ -73,7 +74,8 @@ void setup() {
   synth::setEnabled(settings.speaker);
 
   stage(ST_MIDI_USB);
-  midi::beginUsb(settings.usbMidi && !skipped(ST_MIDI_USB));
+  if (settings.usbHost && !skipped(ST_MIDI_USB)) usbhost::begin();   // the port reads a USB MIDI controller
+  else midi::beginUsb(settings.usbMidi && !skipped(ST_MIDI_USB));
 
   stage(ST_MIDI_BLE);
   if (!skipped(ST_MIDI_BLE)) midi::beginBle(settings.bleMidi);

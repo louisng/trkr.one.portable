@@ -6,6 +6,8 @@
 // the engine lock (seq::Lock) first.
 #include <stdint.h>
 
+#include "../input/KeyLayout.h"
+
 #include "Song.h"
 
 namespace seq {
@@ -62,6 +64,8 @@ int trackStep(uint8_t t);
 
 // Live recording (called by the UI for every musical key press/release while
 // recording). `track` is where the notes go.
+// `key`: a key index, or KEY_COUNT + n for the n-th note held on a plugged-in controller.
+static constexpr uint8_t REC_KEYS = layout::KEY_COUNT + 16;
 void recordPress(uint8_t key, uint8_t track, const uint8_t* pitches, uint8_t count, uint8_t vel);
 void recordRelease(uint8_t key);
 

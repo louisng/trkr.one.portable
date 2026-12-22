@@ -11,9 +11,11 @@
 #if HAS_USB_MIDI
 #include <USB.h>
 #include <USBMIDI.h>
+#include <USBCDC.h>
 // Must be a global so its interface is registered before the USB stack starts
 // (with ARDUINO_USB_CDC_ON_BOOT the core starts USB before setup()).
 static USBMIDI usbMidi("Cardputer MIDI");
+static USBCDC usbSerial;   // the USB serial port next to MIDI (flashing tools reset through it)
 #endif
 
 namespace midi {
@@ -30,6 +32,8 @@ static bool usbMounted() { return false; }
 void beginUsb(bool enabled) {
 #if HAS_USB_MIDI
   usbMidi.begin();
+  usbSerial.begin();
+  USB.begin();   // the device stack starts here (not before setup), so the port can be a USB host instead
   usbOn = enabled;
 #else
   (void)enabled;
